@@ -1,0 +1,387 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{placeins}
+\graphicspath{{figures/}}
+% Let floats fill more of each page so figures stay close to their text
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\dbltopfraction}{0.9}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.75}
+\renewcommand{\dblfloatpagefraction}{0.75}
+\setcounter{dbltopnumber}{3}
+
+% Colours used in the figures (same as the notebook)
+\definecolor{vizblue}{HTML}{257DE0}
+\definecolor{vizorange}{HTML}{F47230}
+\definecolor{vizaqua}{HTML}{00B894}
+\definecolor{vizgray}{HTML}{C2C2C2}
+
+\begin{document}
+
+\title{Predicting HbA1c Using Demographic and Body-Measurement Data from NHANES 2017--2018}
+
+\author{\IEEEauthorblockN{Anil K Tiwari}
+\IEEEauthorblockA{\textit{Data Mining} --- Course Project Report}}
+
+\maketitle
+
+\begin{abstract}
+HbA1c is a laboratory measure of long-term blood glucose. This project asks how accurately demographic and body-measurement variables can predict measured HbA1c among adults in NHANES 2017--2018. Three public CDC files were merged, giving 5,018 adults aged 20 years or older with a measured HbA1c. A mean baseline, linear regression, random forest and gradient boosting were compared on three feature sets: demographics only; demographics plus height, weight, BMI and waist circumference; and demographics plus principal components (PCA) of the four body measurements. Performance was estimated with nested 5$\times$5 cross-validation on an 80\% training set and confirmed once on a 20\% held-out test set, with survey-weighted errors as a supplement. Body measurements lowered the cross-validated RMSE for every model, by 0.016 to 0.021 percentage points, in all five outer folds. The selected model, a random forest on demographics plus three body-measurement components, reached a test MAE of 0.632 and an RMSE of 1.146 percentage points ($R^2=0.101$), compared with 0.703 and 1.212 for the baseline. Age was the most important predictor, followed by waist circumference. Linear and tree-based models performed almost identically. Demographic and body measurements therefore carry real but limited information about HbA1c, and they cannot replace laboratory testing.
+\end{abstract}
+
+\begin{IEEEkeywords}
+HbA1c, NHANES, regression, random forest, gradient boosting, principal component analysis, nested cross-validation, survey weights
+\end{IEEEkeywords}
+
+\section{Introduction}
+Glycated hemoglobin (HbA1c) reflects average blood glucose over the preceding two to three months. It is used to diagnose diabetes (HbA1c $\geq 6.5\%$) and to identify prediabetes (5.7--6.4\%) \cite{iec2009,ada2026}. Measuring HbA1c requires a blood sample, whereas age, sex, education, income and body measurements are cheap to record. If these variables carried strong information about HbA1c, they could help decide who should be tested first. If they do not, that is also worth knowing: it marks the limit of what simple measurements can say about glycemia.
+
+This project asks: \emph{How accurately can demographic and body-measurement variables predict measured HbA1c among adults in NHANES 2017--2018?} We
+\begin{itemize}
+\item build an analysis dataset by merging three public NHANES files and documenting the inclusion criteria;
+\item compare a mean baseline, linear regression, random forest and gradient boosting;
+\item test whether body measurements improve prediction beyond demographics, and whether a principal component analysis (PCA) summary of the correlated body measurements works as well as the raw measurements;
+\item estimate performance with nested cross-validation and a held-out test set, supplemented by survey-weighted errors; and
+\item examine predictor importance and errors across age groups.
+\end{itemize}
+The models estimate HbA1c measured at the survey visit. They do not predict future diabetes, and the associations they use are not causal.
+
+\section{Related Work}
+\textbf{HbA1c and diabetes.} An International Expert Committee recommended HbA1c for diagnosing diabetes \cite{iec2009}, and the American Diabetes Association uses 6.5\% and 5.7--6.4\% as the diabetes and prediabetes ranges \cite{ada2026}. HbA1c rises with age even in people without diabetes: in NHANES 2001--2004 it increased by about 0.01 percentage points per year of age \cite{pani2008}. HbA1c also differs between racial and ethnic groups at similar glucose levels \cite{herman2012}, which matters for any model that omits these variables.
+
+\textbf{Body size and glycemia.} General and central adiposity are established risk factors for type~2 diabetes; a meta-analysis found body mass index (BMI), waist circumference and waist-to-hip ratio to be similarly associated with incident diabetes \cite{vazquez2007}. Simple risk scores that combine age, sex, family history, blood pressure, physical activity and obesity were developed with NHANES data to screen for undiagnosed diabetes \cite{bang2009}, and machine-learning classifiers trained on NHANES discriminate diabetes well when laboratory variables are included \cite{dinh2019}. Those studies classify diabetes status. This project instead predicts the continuous HbA1c value from demographic and body measurements only.
+
+\textbf{Methods.} When the same cross-validation is used both to tune hyperparameters and to report performance, the estimate is optimistically biased; nested cross-validation keeps the two apart \cite{varma2006,cawley2010}. PCA replaces correlated variables with uncorrelated components ordered by explained variance \cite{jolliffe2016}. Permutation importance measures how much a model's error grows when one predictor is shuffled \cite{breiman2001,fisher2019}; when predictors are correlated, the importance of each one can be diluted or distorted \cite{strobl2008}.
+
+\section{Data}
+\subsection{Source and Merging}
+We used three public-use NHANES 2017--2018 files: DEMO\_J (demographics, sample weights and design variables) \cite{cdc_demo}, BMX\_J (body measures) \cite{cdc_bmx} and GHB\_J (glycohemoglobin, \texttt{LBXGH}, in percent) \cite{cdc_ghb}. NHANES uses a stratified, multistage probability design that oversamples selected groups \cite{chen2020nhanes}. Each file has one row per participant (the identifier \texttt{SEQN} is unique), and every \texttt{SEQN} in BMX\_J and GHB\_J also appears in DEMO\_J. Both files were left-joined to DEMO\_J on \texttt{SEQN} with a one-to-one check.
+
+\subsection{Study Population}
+Of the 9,254 participants in DEMO\_J, 5,569 were aged 20 years or older, 5,265 of these were examined in the mobile examination center (MEC), and 5,018 had a measured HbA1c. These 5,018 adults form the analytic sample. The age limit matches the adult education variable.
+
+\subsection{Variables and Cleaning}
+Table~\ref{tab:variables} lists the variables. The predictors are age (top-coded at 80 years), recorded sex, education (five levels), family income-to-poverty ratio (top-coded at 5) and four body measurements: standing height, weight, BMI and waist circumference. The proposal named height and weight as alternatives to BMI. Because all four measurements had low missingness, we kept them and used PCA to deal with their redundancy. Survey weights, strata and primary sampling units (PSUs) were used only for weighted summaries and errors, \texttt{SEQN} only for merging, and no laboratory variable other than the target was used.
+
+Education codes 7 (refused) and 9 (don't know) were set to missing. All values fell inside the CDC codebook ranges. Measurement comments were inspected (for example, 162 weights were recorded in clothing), and no observation was removed, because valid extreme values are informative. Missing predictor values were imputed inside the modelling pipeline (Section~\ref{sec:pipeline}); the income ratio had the most missing values (13.0\%), followed by waist circumference (5.3\%). 47 participants who were pregnant at the exam were retained, because the proposal defines eligibility by age and HbA1c only.
+
+\begin{table}[t]
+\centering
+\caption{Analysis variables (missing values in the analytic sample, $n=5{,}018$)}
+\label{tab:variables}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llp{3.1cm}r@{}}
+\toprule
+Variable & Code & Description & Miss.\,\% \\
+\midrule
+\texttt{hba1c} & \texttt{LBXGH} & Glycohemoglobin, \% (target) & 0.0 \\
+\texttt{age} & \texttt{RIDAGEYR} & Age in years at screening (80 = 80 and over) & 0.0 \\
+\texttt{sex} & \texttt{RIAGENDR} & Recorded sex: Male / Female & 0.0 \\
+\texttt{education} & \texttt{DMDEDUC2} & Education, adults 20+ (5 levels; 7 and 9 set to missing) & 0.2 \\
+\texttt{income\_ratio} & \texttt{INDFMPIR} & Family income-to-poverty ratio, 0-5 (top-coded at 5) & 13.0 \\
+\texttt{height\_cm} & \texttt{BMXHT} & Standing height, cm & 1.4 \\
+\texttt{weight\_kg} & \texttt{BMXWT} & Body weight, kg & 1.4 \\
+\texttt{bmi} & \texttt{BMXBMI} & Body mass index, kg/m$^2$ & 1.6 \\
+\texttt{waist\_cm} & \texttt{BMXWAIST} & Waist circumference, cm & 5.3 \\
+\texttt{exam\_weight} & \texttt{WTMEC2YR} & MEC exam weight (weighted summaries only) & -- \\
+\texttt{strata, psu} & \texttt{SDMVSTRA, SDMVPSU} & Variance strata and PSUs (weighted CIs only) & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Methods}
+\subsection{Data Splitting}
+The analytic sample was split once into a training set (80\%, $n=4{,}014$) and a held-out test set (20\%, $n=1{,}004$) with a fixed random seed. Exploratory plots, correlations, PCA and all model selection used only the training set. The test set was used once, after the final model had been chosen.
+
+\subsection{Preprocessing Pipeline}\label{sec:pipeline}
+Numeric predictors were imputed with the median and standardized. Sex and education were imputed with the most frequent category and one-hot encoded (first level dropped). All steps are fitted inside each training fold through a scikit-learn \texttt{Pipeline} \cite{pedregosa2011}, so no information from a validation fold leaks into preprocessing.
+
+\subsection{Feature Sets and PCA}
+Three feature sets were compared: (1) \emph{Demographic}: age, sex, education and income-to-poverty ratio; (2) \emph{Demo + Body}: Demographic plus height, weight, BMI and waist circumference; (3) \emph{Demo + Body PCs}: Demographic plus the first $k$ principal components of the four standardized body measurements, with $k \in \{1,2,3\}$ chosen in the inner cross-validation loop. The PCA in set (3) is re-fitted in every training fold. Comparing (1) with (2) measures the added value of body measurements. Comparing (2) with (3) tests whether a compact, uncorrelated summary of body size keeps that value. A separate PCA of the training set was used for exploration (Section~\ref{sec:pca}).
+
+\subsection{Models}
+The models were: (i) a mean baseline that predicts the training-set mean; (ii) ordinary least-squares linear regression; (iii) a random forest \cite{breiman2001} with 100 trees, each split considering a random half of the features; and (iv) gradient boosting \cite{friedman2001} with scikit-learn's histogram-based implementation (200 boosting iterations), which bins each feature to speed up split finding \cite{ke2017}. Table~\ref{tab:grids} shows the small hyperparameter grids, which keep the search within the six-week project scope.
+
+\begin{table}[t]
+\centering
+\caption{Hyperparameter grids searched in the inner loop}
+\label{tab:grids}
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Model & Grid \\
+\midrule
+Mean baseline & none \\
+Linear regression & none \\
+Random forest & min.\ samples per leaf $\in \{10, 30, 100\}$ \\
+Gradient boosting & learning rate $\in \{0.05, 0.1\}$; max.\ depth $\in \{2, 3\}$ \\
+Body PCs (set 3) & $k \in \{1, 2, 3\}$ components, added to each grid \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Nested Cross-Validation}
+Fig.~\ref{fig:nestedcv} shows the validation scheme. The \emph{outer} loop splits the training set into five folds. For each outer fold, the other four folds are passed to \texttt{GridSearchCV}, which runs an \emph{inner} five-fold cross-validation to pick the hyperparameters with the lowest RMSE and then refits the pipeline on those four folds. The refitted pipeline is scored on the held-out outer fold, which never influenced tuning \cite{varma2006,cawley2010}. Every model uses the same outer folds, so comparisons between feature sets are paired by fold. The final model is the combination of model and feature set with the lowest mean outer-fold RMSE. It is re-tuned with five-fold cross-validation on the full training set and evaluated once on the test set.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=0.62cm, y=0.55cm, font=\scriptsize]
+  % Row 1: train/test split
+  \fill[vizblue!25] (0,0) rectangle (7.9,0.8);
+  \fill[vizgray!60] (8.0,0) rectangle (10,0.8);
+  \node at (3.95,0.4) {Training set (80\%)};
+  \node at (9.0,0.4) {Test (20\%)};
+  \node[anchor=east] at (-0.1,0.4) {Split};
+  % Row 2: outer folds of the training set
+  \foreach \i/\c in {0/vizblue!45,1/vizblue!45,2/vizorange!70,3/vizblue!45,4/vizblue!45}
+    {\fill[\c] (\i*1.6,-1.6) rectangle +(1.5,0.8);}
+  \node at (3.95,-1.2) {validate};
+  \node[anchor=east, align=right] at (-0.1,-1.2) {Outer\\5 folds};
+  \node[anchor=west, align=left] at (8.0,-1.2) {estimate\\performance};
+  % Row 3: inner folds inside the four outer-training folds
+  \foreach \i/\c in {0/vizblue!65,1/vizaqua!75,2/vizblue!65,3/vizblue!65,4/vizblue!65}
+    {\fill[\c] (\i*1.28,-3.2) rectangle +(1.2,0.8);}
+  \node at (1.88,-2.8) {tune};
+  \node[anchor=east, align=right] at (-0.1,-2.8) {Inner\\5 folds};
+  \node[anchor=west, align=left] at (6.5,-2.8) {choose hyper-\\parameters};
+  \draw[-{Stealth[length=1.6mm]}] (0.75,-1.65) -- (0.75,-2.35);
+\end{tikzpicture}
+\caption{Nested cross-validation. Hyperparameters are tuned in the inner loop (aqua = inner validation fold); performance is measured on outer folds that were never used for tuning (orange). The test set is evaluated once at the end.}
+\label{fig:nestedcv}
+\end{figure}
+
+\subsection{Evaluation Metrics and Survey Weights}
+Performance is reported as the mean absolute error (MAE) and root mean squared error (RMSE), both in HbA1c percentage points, and the coefficient of determination $R^2$. As a supplement, survey-weighted errors on the test set use the MEC exam weights $w_i$ \cite{cdc_tutorials}:
+\begin{equation}
+\mathrm{wMAE}=\frac{\sum_i w_i\,|y_i-\hat y_i|}{\sum_i w_i},
+\end{equation}
+\begin{equation}
+\mathrm{wRMSE}=\sqrt{\frac{\sum_i w_i\,(y_i-\hat y_i)^2}{\sum_i w_i}}.
+\end{equation}
+Weighted descriptive means and percentages are reported with 95\% confidence intervals from Taylor linearization using the masked strata and PSUs, with $\#\text{PSUs}-\#\text{strata}=15$ degrees of freedom, following CDC guidance \cite{chen2020nhanes,cdc_tutorials}.
+
+\subsection{Interpretation}
+For the selected pipeline, permutation importance was computed on each outer validation fold (10 shuffles per predictor) as the increase in RMSE, then averaged over the five folds \cite{fisher2019}. Errors on the test set were summarized for prespecified age groups (20--39, 40--59 and 60+ years), requiring at least 100 participants per group.
+
+\section{Results}
+\subsection{Study Population}
+Table~\ref{tab:descriptives} describes the 5,018 adults in the analytic sample. The mean HbA1c was 5.87\% (SD 1.10). In total, 14.8\% of the sample had HbA1c in the diabetes range ($\geq 6.5\%$) and 30.9\% in the prediabetes range. After weighting, the estimated population mean HbA1c was 5.69\% (95\% CI 5.65--5.72), and 10.2\% (95\% CI 9.1--11.4) of U.S.\ adults had HbA1c of 6.5\% or higher. The weighted figures are lower because the unweighted sample over-represents groups with higher HbA1c; for example, the unweighted mean age was 51.6 years, compared with 48.5 years after weighting.
+
+\begin{table}[t]
+\centering
+\caption{Analytic sample: unweighted and survey-weighted summaries}
+\label{tab:descriptives}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrll@{}}
+\toprule
+ & $n$ & Mean (SD) or \% & Weighted (95\% CI) \\
+\midrule
+HbA1c (\%) & 5,018 & 5.87 (1.10) & 5.69 (5.65--5.72) \\
+Age (years) & 5,018 & 51.56 (17.66) & 48.49 (47.26--49.72) \\
+Income-to-poverty ratio & 4,365 & 2.56 (1.61) & 3.08 (2.95--3.22) \\
+Height (cm) & 4,948 & 166.25 (10.09) & 167.85 (167.36--168.33) \\
+Weight (kg) & 4,949 & 82.86 (22.78) & 84.39 (82.76--86.03) \\
+BMI (kg/m$^2$) & 4,940 & 29.87 (7.38) & 29.85 (29.31--30.40) \\
+Waist (cm) & 4,753 & 100.82 (16.96) & 100.98 (99.48--102.49) \\
+Female (\%) & 5,018 & 51.9 & 52.0 (50.0--54.0) \\
+HbA1c 5.7--6.4\% (\%) & 5,018 & 30.9 & 25.5 (23.4--27.5) \\
+HbA1c $\geq$6.5\% (\%) & 5,018 & 14.8 & 10.2 (9.1--11.4) \\
+\multicolumn{4}{@{}l}{\emph{Education (\%)}} \\
+\quad Less than 9th grade & 5,007 & 8.6 & 3.8 (2.6--5.0) \\
+\quad 9-11th grade & 5,007 & 11.4 & 7.5 (6.5--8.5) \\
+\quad High school/GED & 5,007 & 23.9 & 27.3 (24.1--30.5) \\
+\quad Some college/AA & 5,007 & 32.4 & 30.7 (27.7--33.6) \\
+\quad College graduate+ & 5,007 & 23.7 & 30.7 (25.3--36.1) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Exploratory Analysis}
+HbA1c is strongly right-skewed (Fig.~\ref{fig:hist}). Most values lie between 5 and 6.5\%, but a long tail reaches above 14\%. This tail dominates squared errors, so RMSE is much larger than MAE for every model. Fig.~\ref{fig:relationships} shows that HbA1c rises with age and, more weakly, with BMI and waist circumference. The Spearman correlations with HbA1c (Fig.~\ref{fig:corr}) were 0.46 for age, 0.31 for waist circumference, 0.24 for BMI, 0.18 for weight, -0.06 for height and 0.01 for the income ratio. Weight, BMI and waist circumference were strongly inter-correlated ($\rho$ = 0.87--0.91).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig1_hba1c_distribution.pdf}
+\caption{Distribution of HbA1c in the training set. Dashed lines mark the prediabetes (5.7\%) and diabetes (6.5\%) thresholds.}
+\label{fig:hist}
+\end{figure}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig2_relationships.pdf}
+\caption{HbA1c against age, BMI and waist circumference (training set). Black lines show the mean HbA1c within each decile of the predictor.}
+\label{fig:relationships}
+\end{figure*}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.92\columnwidth]{fig3_correlations.pdf}
+\caption{Spearman correlations among HbA1c and the numeric predictors (training set).}
+\label{fig:corr}
+\end{figure}
+
+\subsection{PCA of the Body Measurements}\label{sec:pca}
+The four standardized body measurements contain about two independent dimensions (Table~\ref{tab:pca}, Fig.~\ref{fig:pca}). PC1 explains 70.3\% of their variance and loads almost equally on weight, BMI and waist (0.55--0.58), so it represents overall body size or adiposity. PC2 explains 25.6\% and is dominated by height (loading 0.93). Together they explain 95.9\%. PC3 explains only 3.9\% of the variance, yet it has the strongest correlation with HbA1c ($\rho=0.29$, against 0.23 for PC1). It contrasts waist circumference (loading 0.82) with BMI and weight (-0.44 and -0.37), so it measures a larger waist than expected for a given body size, that is, central adiposity. This illustrates a known limitation of PCA: components are ordered by variance, not by relevance to the target.
+
+\begin{table}[t]
+\centering
+\caption{PCA of the standardized body measurements (training set)}
+\label{tab:pca}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+ & Var.\,\% & Cum.\,\% & Height & Weight & BMI & Waist & $\rho$ HbA1c \\
+\midrule
+PC1 & 70.3 & 70.3 & 0.21 & 0.58 & 0.55 & 0.56 & 0.23 \\
+PC2 & 25.6 & 95.9 & 0.93 & 0.12 & -0.33 & -0.14 & -0.15 \\
+PC3 & 3.9 & 99.8 & 0.01 & -0.37 & -0.44 & 0.82 & 0.29 \\
+PC4 & 0.2 & 100.0 & -0.32 & 0.71 & -0.63 & -0.01 & -0.02 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.85\textwidth]{fig4_pca.pdf}
+\caption{PCA of the standardized height, weight, BMI and waist circumference (training set): variance explained per component (left) and loadings of the first two components (right).}
+\label{fig:pca}
+\end{figure*}
+
+\subsection{Model Comparison with Nested Cross-Validation}
+Table~\ref{tab:cv} and Fig.~\ref{fig:cv} summarize the nested cross-validation. Every model clearly beat the mean baseline (RMSE 1.069). With demographics only, RMSE was 1.009--1.015 and $R^2$ was 0.098--0.107. Adding body measurements lowered RMSE to 0.988--0.995 and raised $R^2$ to 0.132--0.146. Because all models share the same outer folds, the differences can be compared fold by fold. Body measurements reduced RMSE by 0.016--0.021 percentage points on average (for linear regression, 0.021 $\pm$ 0.006), and the reduction appeared in all five folds for every model. The fold-to-fold standard deviation of RMSE itself is much larger (Table~\ref{tab:cv}), because folds differ in how many very high HbA1c values they contain; the paired differences remove this shared variation.
+
+Replacing the raw body measurements with their principal components changed RMSE by only 0.001--0.005 percentage points. The largest gain was for the random forest (0.005, lower in 5 of 5 folds), likely because the components give the trees a ready-made central-adiposity direction (PC3). In 4 of the 5 outer folds the inner loop chose $k=3$ components, which keeps PC3. The random forest with the Demo + Body PCs feature set had the lowest mean RMSE (0.988, MAE 0.587, $R^2=0.146$) and was selected; its minimum leaf size of 30 was chosen in all 5 outer folds. Still, linear regression, random forest and gradient boosting were within about 0.01 RMSE of each other in each feature set, well inside the fold-to-fold variation. The relationships are therefore close to additive and monotone, and the flexible models gain little.
+
+\begin{table*}[t]
+\centering
+\caption{Nested cross-validation on the training set (mean $\pm$ SD over five outer folds; selected model in bold)}
+\label{tab:cv}
+\footnotesize
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Feature set & Model & MAE & RMSE & $R^2$ \\
+\midrule
+-- & Mean baseline & 0.664 $\pm$ 0.023 & 1.069 $\pm$ 0.084 & -0.002 $\pm$ 0.001 \\
+\midrule
+Demographic & Linear regression & 0.606 $\pm$ 0.019 & 1.015 $\pm$ 0.079 & 0.098 $\pm$ 0.007 \\
+Demographic & Random forest & 0.607 $\pm$ 0.019 & 1.009 $\pm$ 0.078 & 0.107 $\pm$ 0.009 \\
+Demographic & Gradient boosting & 0.608 $\pm$ 0.018 & 1.012 $\pm$ 0.078 & 0.103 $\pm$ 0.012 \\
+\midrule
+Demo + Body & Linear regression & 0.595 $\pm$ 0.017 & 0.994 $\pm$ 0.074 & 0.134 $\pm$ 0.007 \\
+Demo + Body & Random forest & 0.589 $\pm$ 0.016 & 0.992 $\pm$ 0.080 & 0.137 $\pm$ 0.011 \\
+Demo + Body & Gradient boosting & 0.594 $\pm$ 0.015 & 0.995 $\pm$ 0.075 & 0.132 $\pm$ 0.009 \\
+\midrule
+Demo + Body PCs & Linear regression & 0.593 $\pm$ 0.016 & 0.993 $\pm$ 0.075 & 0.135 $\pm$ 0.006 \\
+Demo + Body PCs & Random forest & \textbf{0.587 $\pm$ 0.018} & \textbf{0.988 $\pm$ 0.081} & \textbf{0.146 $\pm$ 0.012} \\
+Demo + Body PCs & Gradient boosting & 0.595 $\pm$ 0.016 & 0.992 $\pm$ 0.077 & 0.138 $\pm$ 0.005 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.82\textwidth]{fig5_nested_cv.pdf}
+\caption{Nested cross-validation results (mean $\pm$ SD over five outer folds). Lower RMSE and higher $R^2$ are better; the dashed line is the mean baseline.}
+\label{fig:cv}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.8\textwidth]{fig6_test_predictions.pdf}
+\caption{Selected model on the held-out test set: predicted versus observed HbA1c (left; dashed line $y=x$) and residuals versus predictions (right).}
+\label{fig:pred}
+\end{figure*}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig7_permutation_importance.pdf}
+\caption{Permutation importance of the selected pipeline: increase in RMSE when a predictor is shuffled, mean $\pm$ SD over the five outer validation folds.}
+\label{fig:importance}
+\end{figure}
+
+
+
+\subsection{Held-out Test Set}
+On the test set (Table~\ref{tab:test}), the selected model reached MAE 0.632, RMSE 1.146 and $R^2=0.101$. The baseline reached MAE 0.703 and RMSE 1.212, so the model cut MAE by 10\% and RMSE by 5\%. The test-set $R^2$ is lower than in cross-validation because, by chance, the test set contains more extreme HbA1c values: the baseline RMSE is 1.212 on the test set against 1.069 in cross-validation. The ranking of the feature sets was the same as in cross-validation: the best demographic-only RMSE was 1.156, against 1.142 with body measurements. All learners fell in a narrow band ($R^2$ 0.070--0.109); the lowest test RMSE belonged to the Demo + Body / Random forest combination, a difference too small to change the selection. The survey-weighted MAE and RMSE of the selected model were 0.526 and 0.912 (baseline 0.623 and 0.987). They are lower than the unweighted errors because the weighted population is younger and has fewer very high HbA1c values.
+
+\begin{table*}[t]
+\centering
+\caption{Held-out test set ($n=1{,}004$). $^{*}$Model selected by nested cross-validation before the test set was used; the other rows are shown for transparency}
+\label{tab:test}
+\footnotesize
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+Feature set & Model & MAE & RMSE & $R^2$ & Weighted MAE & Weighted RMSE \\
+\midrule
+-- & Mean baseline & 0.703 & 1.212 & -0.004 & 0.623 & 0.987 \\
+\midrule
+Demographic & Linear regression & 0.652 & 1.166 & 0.070 & 0.539 & 0.925 \\
+Demographic & Random forest & 0.652 & 1.159 & 0.081 & 0.553 & 0.930 \\
+Demographic & Gradient boosting & 0.652 & 1.156 & 0.086 & 0.547 & 0.923 \\
+\midrule
+Demo + Body & Linear regression & 0.639 & 1.151 & 0.093 & 0.524 & 0.908 \\
+Demo + Body & Random forest & 0.626 & 1.142 & 0.109 & 0.525 & 0.908 \\
+Demo + Body & Gradient boosting & 0.636 & 1.144 & 0.104 & 0.524 & 0.906 \\
+\midrule
+Demo + Body PCs & Linear regression & 0.639 & 1.151 & 0.093 & 0.524 & 0.908 \\
+Demo + Body PCs & Random forest$^{*}$ & \textbf{0.632} & \textbf{1.146} & \textbf{0.101} & \textbf{0.526} & \textbf{0.912} \\
+Demo + Body PCs & Gradient boosting & 0.641 & 1.147 & 0.100 & 0.532 & 0.911 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Fig.~\ref{fig:pred} shows the main limitation. Predictions range only from about 5 to 7\%, while observed values reach above 13\%. The model ranks people by risk reasonably well but cannot recognize individuals with very high HbA1c. Residuals are therefore strongly right-skewed: most people are predicted within half a percentage point, while people with poorly controlled diabetes are underpredicted by several points.
+
+
+
+\subsection{Predictor Importance and Errors by Age}
+Permutation importance on the outer validation folds (Fig.~\ref{fig:importance}) ranks age first: shuffling age increased RMSE by 0.085 percentage points. Waist circumference came second (0.028), and every other predictor contributed at most 0.007. Because weight, BMI and waist share information, shuffling any one of them understates the value of body size as a whole; the feature-set comparison above is the better measure of their joint contribution. Importance here reflects predictive association, not causation.
+
+
+
+Errors differed sharply by age (Table~\ref{tab:age}). For adults aged 20--39 ($n=294$), the model was most accurate (MAE 0.316) and clearly better than the baseline (0.582). For ages 40--59 and 60+, MAE rose to 0.760 and 0.766. In these groups the baseline was about as accurate (0.785 and 0.725), and in the 60+ group the baseline was slightly better. This is likely because the model raises its predictions for older adults towards their higher group mean, which is pulled up by a minority with diabetes; for the majority without diabetes this increases the absolute error. The positive mean residual in the 40--59 group (0.191) shows that high values in this group were underpredicted on average.
+
+\begin{table}[t]
+\centering
+\caption{Test-set errors of the selected model by age group}
+\label{tab:age}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Age & $n$ & Obs.\ mean & MAE & RMSE & Mean resid. & Baseline MAE \\
+\midrule
+20--39 & 294 & 5.37 & 0.316 & 0.504 & -0.001 & 0.582 \\
+40--59 & 328 & 6.07 & 0.760 & 1.467 & +0.191 & 0.785 \\
+60+ & 382 & 6.23 & 0.766 & 1.188 & +0.086 & 0.725 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion}
+The results answer the research question with a clear but modest number. Demographic and body measurements explain roughly 10--15\% of the variance in HbA1c, and a typical absolute error is about 0.6 percentage points. That is comparable to the whole width of the prediabetes range (5.7--6.4\%). Two findings agree with the literature. First, age is the strongest predictor, consistent with the rise of HbA1c with age reported in earlier NHANES data \cite{pani2008}. Second, waist circumference and the central-adiposity component carry more information than BMI, in line with the role of central adiposity in type~2 diabetes \cite{vazquez2007}.
+
+\textbf{What the extensions added.} Nested cross-validation separated tuning from evaluation and made the comparison between feature sets paired and honest. It showed that the gain from body measurements is small but consistent, while the differences between learners are within noise \cite{varma2006,cawley2010}. PCA showed that the four body measurements reduce to roughly two dimensions (size and height). It also showed that the most predictive direction is a low-variance one (PC3). For prediction, PCA neither helped nor hurt much; its main value here was interpretive.
+
+\textbf{Limitations.} (i) The predictor set is deliberately restricted. Race and ethnicity, family history, physical activity, diabetes diagnosis and medication use are all related to HbA1c \cite{herman2012,bang2009} but were outside the proposal's scope. (ii) Treatment lowers HbA1c in people with diagnosed diabetes, which blurs the link with body size. (iii) The data come from a single cross-sectional cycle, so the models estimate current HbA1c, not future risk, and may not transfer to other populations or years. (iv) Income ratio was missing for 13.0\% of participants and was imputed with the median. (v) The models were trained without survey weights; weights were used only for descriptive estimates and for supplementary errors. (vi) Permutation importance is unreliable for correlated predictors \cite{strobl2008}.
+
+\section{Conclusion}
+Using 5,018 adults from NHANES 2017--2018, we found that demographic and body measurements predict measured HbA1c only modestly. The selected random forest reached a test MAE of 0.632 and an RMSE of 1.146 percentage points ($R^2=0.101$), compared with 0.703 and 1.212 for the mean baseline. Body measurements gave a small but consistent improvement over demographics alone, and linear and nonlinear models performed almost identically. Age and waist circumference were the most informative predictors. These models are research tools: they may help describe population patterns, but they cannot identify individuals with high HbA1c and are no substitute for laboratory testing. Natural next steps are to add the omitted predictors, to model the skewed target directly (for example with quantile or classification models for the diabetes range) and to validate across several NHANES cycles.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

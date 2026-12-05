@@ -1,0 +1,10 @@
+comparison,model,mean RMSE reduction,sd,folds improved (of 5)
+Demo + Body vs Demographic,Gradient boosting,0.01644415693071779,0.005802403047358156,5
+Demo + Body vs Demographic,Linear regression,0.02066513455075867,0.006335396332685875,5
+Demo + Body vs Demographic,Random forest,0.01712295402065722,0.008418148021600272,5
+Demo + Body PCs vs Demographic,Gradient boosting,0.019773908298842867,0.005926380194096325,5
+Demo + Body PCs vs Demographic,Linear regression,0.0211933730505963,0.006317340974085376,5
+Demo + Body PCs vs Demographic,Random forest,0.021778680572002006,0.00910494796146404,5
+Demo + Body PCs vs Demo + Body,Gradient boosting,0.003329751368125078,0.003378880920763242,4
+Demo + Body PCs vs Demo + Body,Linear regression,0.0005282384998376299,0.0009410740247503786,3
+Demo + Body PCs vs Demo + Body,Random forest,0.004655726551344786,0.0030492840899268236,5

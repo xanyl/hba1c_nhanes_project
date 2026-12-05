@@ -1,0 +1,12 @@
+variable,NHANES code,file,description
+hba1c,LBXGH,GHB_J,"Glycohemoglobin, % (target)"
+age,RIDAGEYR,DEMO_J,Age in years at screening (80 = 80 and over)
+sex,RIAGENDR,DEMO_J,Recorded sex: Male / Female
+education,DMDEDUC2,DEMO_J,"Education, adults 20+ (5 levels; 7 and 9 set to missing)"
+income_ratio,INDFMPIR,DEMO_J,"Family income-to-poverty ratio, 0-5 (top-coded at 5)"
+height_cm,BMXHT,BMX_J,"Standing height, cm"
+weight_kg,BMXWT,BMX_J,"Body weight, kg"
+bmi,BMXBMI,BMX_J,"Body mass index, kg/m^2"
+waist_cm,BMXWAIST,BMX_J,"Waist circumference, cm"
+exam_weight,WTMEC2YR,DEMO_J,MEC exam weight (weighted summaries only)
+"strata, psu","SDMVSTRA, SDMVPSU",DEMO_J,Variance strata and PSUs (weighted CIs only)
